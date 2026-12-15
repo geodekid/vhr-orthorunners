@@ -142,7 +142,7 @@ class AccuracyDialog(QDialog):
         self.update_status()
 
     def observe(self, position, button):
-        if button != Qt.LeftButton or not self.product.extent().contains(position):
+        if button != Qt.MouseButton.LeftButton or not self.product.extent().contains(position):
             return
         x, y = gdal.ApplyGeoTransform(self.inverse, position.x(), position.y())
         x, y = math.floor(x), math.floor(y)
@@ -181,7 +181,7 @@ class AccuracyDialog(QDialog):
             distances.setEllipsoid("WGS84")
             rows = []
             details = []
-            metric = self.product.crs().mapUnits() == QgsUnitTypes.DistanceMeters and not self.product.crs().isGeographic()
+            metric = self.product.crs().mapUnits() == QgsUnitTypes.DistanceUnit.DistanceMeters and not self.product.crs().isGeographic()
             for name, observed in self.observations.items():
                 truth = QgsPointXY(*self.points[name])
                 measured = self.to_wgs.transform(observed)

@@ -35,8 +35,8 @@ def choose_language(parent, first_only=False):
 
 
 def localize_buttons(box):
-    for role, title in ((box.Ok, "OK"), (box.Cancel, "Batal"), (box.Close, "Tutup"),
-                        (box.Yes, "Ya"), (box.No, "Tidak"), (box.Save, "Simpan")):
+    for role, title in ((box.StandardButton.Ok, "OK"), (box.StandardButton.Cancel, "Batal"), (box.StandardButton.Close, "Tutup"),
+                        (box.StandardButton.Yes, "Ya"), (box.StandardButton.No, "Tidak"), (box.StandardButton.Save, "Simpan")):
         button = box.button(role)
         if button is not None:
             button.setText(tr(title))

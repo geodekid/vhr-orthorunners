@@ -123,7 +123,7 @@ class GcpPicker(QDialog):
         layout.addWidget(self.quality)
         self.residuals = QTableWidget(0, 6)
         self.residuals.setHorizontalHeaderLabels(["ID", tr('Peran'), tr('Δ kolom (px)'), tr('Δ baris (px)'), "Residual (px)", "Residual (m)"])
-        self.residuals.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.residuals.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.residuals.setMaximumHeight(150)
         layout.addWidget(self.residuals)
         self.ellipsoid.toggled.connect(self.update_residuals)
@@ -199,7 +199,7 @@ class GcpPicker(QDialog):
         role = QComboBox(dialog)
         role.addItems(["GCP", "ICP"])
         form.addRow(tr('Peran'), role)
-        buttons = localize_buttons(QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel))
+        buttons = localize_buttons(QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel))
         form.addRow(buttons)
         buttons.rejected.connect(dialog.reject)
 
@@ -214,7 +214,7 @@ class GcpPicker(QDialog):
             dialog.accept()
 
         buttons.accepted.connect(commit)
-        dialog.exec_()
+        dialog.exec()
         dialog.deleteLater()
 
     def add_point(self, name, coords, role):
@@ -235,7 +235,7 @@ class GcpPicker(QDialog):
     def load_survey_file(self, path):
         if self.observations and QMessageBox.question(
             self, tr('Ganti daftar titik'), tr('Ganti daftar dan hapus tanda dari sesi ini?')
-        ) != QMessageBox.Yes:
+        ) != QMessageBox.StandardButton.Yes:
             return
         try:
             points = read_survey(path)
@@ -287,7 +287,7 @@ class GcpPicker(QDialog):
 
     def record_click(self, position, button):
         name = self.point.currentText()
-        if button != Qt.LeftButton:
+        if button != Qt.MouseButton.LeftButton:
             return
         if not name:
             self.update_status()

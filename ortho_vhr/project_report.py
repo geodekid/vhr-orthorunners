@@ -68,7 +68,9 @@ def overview_map(points, shapes, locale="id"):
     y0, y1 = min(ys), max(ys)
     lon_factor = max(0.01, math.cos(math.radians((y0+y1)/2)))
     scale = min(900 / max(1e-9, (x1-x0)*lon_factor), 480 / max(1e-9, y1-y0))
-    xy = lambda x, y: (35+(x-x0)*scale*lon_factor, 30+(y1-y)*scale)
+    def xy(x, y):
+        return 35 + (x - x0) * scale * lon_factor, 30 + (y1 - y) * scale
+
     width = max(500, round((x1-x0)*scale*lon_factor)+75)
     height = max(180, round((y1-y0)*scale)+75)
     label = escape(tr("Sebaran titik dan cutline", locale))

@@ -8,7 +8,7 @@ from .engine import open_source
 
 
 def metric_crs(crs):
-    if not crs.isValid() or crs.isGeographic() or crs.mapUnits() != QgsUnitTypes.DistanceMeters:
+    if not crs.isValid() or crs.isGeographic() or crs.mapUnits() != QgsUnitTypes.DistanceUnit.DistanceMeters:
         return False
     srs = osr.SpatialReference()
     return srs.SetFromUserInput(crs.toWkt()) == 0 and bool(srs.IsProjected())

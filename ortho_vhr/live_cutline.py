@@ -27,7 +27,7 @@ class LiveCutline(QObject):
         self.canvas = dock.plugin.iface.mapCanvas()
         self.previous_tool = self.canvas.mapTool()
         self.tool = ReshapeTool(self.canvas, layer, dock.status.setText, dock.warn)
-        self.boundary = QgsRubberBand(self.canvas, QgsWkbTypes.LineGeometry)
+        self.boundary = QgsRubberBand(self.canvas, QgsWkbTypes.GeometryType.LineGeometry)
         self.boundary.setColor(QColor("#39d9e2"))
         self.boundary.setWidth(2)
         self.blend, self.balance, self.order = blend, balance, order
@@ -76,7 +76,7 @@ class LiveCutline(QObject):
         boundaries = [polygon_boundary(QgsGeometry.fromWkt(wkt)) for _, wkt in edited]
         shared = [QgsGeometry.fromPolylineXY(part) for i, first in enumerate(boundaries)
                   for second in boundaries[i+1:] for part in line_parts(first.intersection(second))]
-        self.boundary.reset(QgsWkbTypes.LineGeometry)
+        self.boundary.reset(QgsWkbTypes.GeometryType.LineGeometry)
         if shared:
             self.boundary.setToGeometry(QgsGeometry.unaryUnion(shared), self.layer)
         extent = None
@@ -161,7 +161,7 @@ class LiveCutline(QObject):
                 self.canvas.unsetMapTool(self.tool)
             else:
                 self.canvas.setMapTool(self.previous_tool)
-        self.boundary.reset(QgsWkbTypes.LineGeometry)
+        self.boundary.reset(QgsWkbTypes.GeometryType.LineGeometry)
         self.canvas.scene().removeItem(self.boundary)
         self.canvas.scene().removeItem(self.tool.band)
         self.layer.setRenderer(self.original_renderer)

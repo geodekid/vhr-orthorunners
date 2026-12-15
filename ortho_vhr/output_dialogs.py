@@ -47,14 +47,14 @@ class OutputNames(QDialog):
         self.table.horizontalHeader().setStretchLastSection(True)
         for row, (identifier, kind, path, _) in enumerate(jobs):
             label = QTableWidgetItem(f"{scene_names[identifier]} · {kind.upper()}")
-            label.setFlags(label.flags() & ~Qt.ItemIsEditable)
+            label.setFlags(label.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 0, label)
             self.table.setItem(row, 1, QTableWidgetItem(path))
         layout.addWidget(self.table)
         button = QPushButton(tr('Pilih lokasi baris terpilih…'))
         button.clicked.connect(self.choose)
         layout.addWidget(button)
-        controls = localize_buttons(QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel))
+        controls = localize_buttons(QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel))
         controls.accepted.connect(self.commit)
         controls.rejected.connect(self.reject)
         layout.addWidget(controls)
@@ -129,9 +129,9 @@ class BandOrderDialog(QDialog):
         self.output = QListWidget()
         for idx, label in available:
             item = QListWidgetItem(label)
-            item.setData(Qt.UserRole, idx)
+            item.setData(Qt.ItemDataRole.UserRole, idx)
             if idx is None:
-                item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
             self.source.addItem(item)
         layout.addWidget(QLabel(tr('Urutan asli pada file sumber (Alpha dipakai sebagai mask)')))
         layout.addWidget(self.source)
@@ -153,7 +153,7 @@ class BandOrderDialog(QDialog):
             wanted = list(self.labels)
         self.fill(wanted)
         self.source.itemDoubleClicked.connect(lambda _: self.add())
-        buttons = localize_buttons(QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel))
+        buttons = localize_buttons(QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel))
         buttons.accepted.connect(self.commit)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -162,7 +162,7 @@ class BandOrderDialog(QDialog):
         self.output.clear()
         for idx in wanted:
             item = QListWidgetItem(self.labels[idx])
-            item.setData(Qt.UserRole, idx)
+            item.setData(Qt.ItemDataRole.UserRole, idx)
             self.output.addItem(item)
         self.output.setCurrentRow(0)
         self.label_output()
@@ -171,14 +171,14 @@ class BandOrderDialog(QDialog):
         for row in range(self.output.count()):
             item = self.output.item(row)
             prefix = ("R", "G", "B")[row] if self.output.count() == 3 else str(row + 1)
-            item.setText(f"{prefix} → {self.labels[item.data(Qt.UserRole)]}")
+            item.setText(f"{prefix} → {self.labels[item.data(Qt.ItemDataRole.UserRole)]}")
 
     def add(self):
         item = self.source.currentItem()
-        if item is None or item.data(Qt.UserRole) is None:
+        if item is None or item.data(Qt.ItemDataRole.UserRole) is None:
             return
-        idx = item.data(Qt.UserRole)
-        chosen = [self.output.item(i).data(Qt.UserRole) for i in range(self.output.count())]
+        idx = item.data(Qt.ItemDataRole.UserRole)
+        chosen = [self.output.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.output.count())]
         if idx not in chosen:
             self.fill(chosen + [idx])
             self.output.setCurrentRow(self.output.count() - 1)
@@ -201,5 +201,5 @@ class BandOrderDialog(QDialog):
         if not self.output.count():
             QMessageBox.warning(self, tr('Urutan band'), tr('Pilih minimal satu band.'))
             return
-        self.order = ",".join(str(self.output.item(i).data(Qt.UserRole)) for i in range(self.output.count()))
+        self.order = ",".join(str(self.output.item(i).data(Qt.ItemDataRole.UserRole)) for i in range(self.output.count()))
         self.accept()

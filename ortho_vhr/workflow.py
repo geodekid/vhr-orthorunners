@@ -104,7 +104,7 @@ class SceneDialog(QDialog):
         self.reference.addItem("MS", "ms")
         self.reference.setCurrentIndex(max(0, self.reference.findData(values.get("reference", "pan"))))
         form.addRow(tr('Referensi matching dan blok'), self.reference)
-        buttons = localize_buttons(QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel))
+        buttons = localize_buttons(QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel))
         buttons.accepted.connect(self.validate)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
@@ -318,10 +318,10 @@ class ProjectDock(QDockWidget):
         filename = "README_EN.md" if language() == "en" else "README.md"
         reader.setMarkdown(Path(__file__).with_name(filename).read_text(encoding="utf-8-sig"))
         layout.addWidget(reader)
-        button = localize_buttons(QDialogButtonBox(QDialogButtonBox.Close))
+        button = localize_buttons(QDialogButtonBox(QDialogButtonBox.StandardButton.Close))
         button.rejected.connect(dialog.reject)
         layout.addWidget(button)
-        dialog.exec_()
+        dialog.exec()
 
     def buttons(self, parent, *actions):
         row = QHBoxLayout()
@@ -365,15 +365,15 @@ class ProjectDock(QDockWidget):
                     text += tr(' · file hilang')
                 item = QListWidgetItem(text)
                 item.setToolTip(path)
-                item.setData(Qt.UserRole, identifier)
-                item.setCheckState(Qt.Unchecked if identifier in omitted else Qt.Checked)
+                item.setData(Qt.ItemDataRole.UserRole, identifier)
+                item.setCheckState(Qt.CheckState.Unchecked if identifier in omitted else Qt.CheckState.Checked)
                 self.mosaic_items.addItem(item)
         self.mosaic_items.blockSignals(False)
 
     def update_mosaic_selection(self, item):
-        identifier = item.data(Qt.UserRole)
+        identifier = item.data(Qt.ItemDataRole.UserRole)
         current = set(self.mosaic_omissions.get(self.mosaic_kind.currentData(), []))
-        if item.checkState() == Qt.Checked:
+        if item.checkState() == Qt.CheckState.Checked:
             current.discard(identifier)
         else:
             current.add(identifier)
@@ -384,7 +384,7 @@ class ProjectDock(QDockWidget):
         if not create and index < 0:
             return
         dialog = SceneDialog(self, {} if create else self.scenes[index])
-        if dialog.exec_() == QDialog.Accepted:
+        if dialog.exec() == QDialog.DialogCode.Accepted:
             if create:
                 self.scenes.append({"id": uuid4().hex[:8], **dialog.values})
             else:
@@ -442,7 +442,7 @@ class ProjectDock(QDockWidget):
                 except (OSError, ValueError, TypeError, csv.Error) as error:
                     self.warn(f"Pengamatan sebelumnya gagal dimuat: {error}")
                     return
-            if picker.exec_() == QDialog.Accepted:
+            if picker.exec() == QDialog.DialogCode.Accepted:
                 scene[kind + "_gcp"] = picker.csv_path
                 self.results.pop(scene["id"], None)
                 self.refresh()
@@ -616,7 +616,7 @@ class ProjectDock(QDockWidget):
             coverage, points = result
             dialog = ClipDialog(self, coverage, points, self.clip, base_layers)
             try:
-                if dialog.exec_() == QDialog.Accepted:
+                if dialog.exec() == QDialog.DialogCode.Accepted:
                     self.set_clip(dialog.clip)
             finally:
                 dialog.canvas.setLayers([])
@@ -685,7 +685,7 @@ class ProjectDock(QDockWidget):
             self.warn(str(error))
             return
         try:
-            dialog.exec_()
+            dialog.exec()
         finally:
             dialog.canvas.setLayers([])
             dialog.deleteLater()
@@ -873,7 +873,7 @@ class ProjectDock(QDockWidget):
 
     def name_products(self, jobs, index):
         dialog = OutputNames(self, jobs, {scene["id"]: scene["name"] for scene in self.scenes})
-        if dialog.exec_() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
         return [(identifier, kind, path, (*values[:index], path, *values[index+1:]))
                 for (identifier, kind, _, values), path in zip(jobs, dialog.paths)]
@@ -1101,7 +1101,7 @@ class ProjectDock(QDockWidget):
         try:
             previous = self.prepared_product(scene_id, kind).get("order", "")
             dialog = BandOrderDialog(self, source, previous)
-            if dialog.exec_() != QDialog.Accepted:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
             suffix = "band_mosaik" if for_mosaic else "band"
             output = choose_output(self, title, Path(source).with_name(f"{Path(source).stem}_{suffix}.tif"), ".tif")
@@ -1141,7 +1141,7 @@ class ProjectDock(QDockWidget):
             return
         try:
             dialog = BandOrderDialog(self, source, self.band_order.text())
-            if dialog.exec_() != QDialog.Accepted:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
             order = dialog.order
             output = choose_output(self, tr('Simpan GeoTIFF dengan urutan baru'),
@@ -1164,7 +1164,7 @@ class ProjectDock(QDockWidget):
     def configure_mosaic_bands(self):
         try:
             dialog = BandOrderDialog(self, self.mosaic_sources()[0], self.band_order.text())
-            if dialog.exec_() == QDialog.Accepted:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
                 self.band_order.setText(dialog.order)
         except (ValueError, OSError, RuntimeError) as error:
             self.warn(str(error))

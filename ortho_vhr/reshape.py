@@ -17,7 +17,7 @@ def polygon_boundary(geometry):
 def line_parts(geometry):
     if geometry.isEmpty():
         return []
-    if QgsWkbTypes.geometryType(geometry.wkbType()) == QgsWkbTypes.LineGeometry:
+    if QgsWkbTypes.geometryType(geometry.wkbType()) == QgsWkbTypes.GeometryType.LineGeometry:
         return geometry.asMultiPolyline() if geometry.isMultipart() else [geometry.asPolyline()]
     return [part for geom in geometry.asGeometryCollection() for part in line_parts(geom)] if geometry.isMultipart() else []
 
@@ -96,25 +96,25 @@ class ReshapeTool(QgsMapToolEmitPoint):
         self.layer = layer
         self.status, self.error = status, error
         self.points = []
-        self.band = QgsRubberBand(canvas, QgsWkbTypes.LineGeometry)
+        self.band = QgsRubberBand(canvas, QgsWkbTypes.GeometryType.LineGeometry)
         self.band.setColor(QColor("#ffca4d"))
         self.band.setWidth(3)
         self.canvasClicked.connect(self.click)
 
     def reset(self):
         self.points.clear()
-        self.band.reset(QgsWkbTypes.LineGeometry)
+        self.band.reset(QgsWkbTypes.GeometryType.LineGeometry)
 
     def deactivate(self):
         self.reset()
         super().deactivate()
 
     def click(self, point, button):
-        if button == Qt.LeftButton:
+        if button == Qt.MouseButton.LeftButton:
             self.points.append(point)
             self.band.addPoint(point)
             return
-        if button != Qt.RightButton:
+        if button != Qt.MouseButton.RightButton:
             return
         if len(self.points) < 3:
             self.reset()

@@ -78,8 +78,8 @@ class OrthoDialog(QDialog):
             self.resample.addItem(label, method)
         form.addRow("Resampling", self.resample)
         self.output = self.file_row(form, tr('GeoTIFF keluaran'), "GeoTIFF (*.tif *.tiff)", True)
-        controls = localize_buttons(QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel))
-        controls.button(QDialogButtonBox.Ok).setText(tr('Jalankan'))
+        controls = localize_buttons(QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel))
+        controls.button(QDialogButtonBox.StandardButton.Ok).setText(tr('Jalankan'))
         controls.accepted.connect(self.check_inputs)
         controls.rejected.connect(self.reject)
         form.addRow(controls)
@@ -114,7 +114,7 @@ class OrthoDialog(QDialog):
             QMessageBox.warning(self, tr('Pratinjau gagal dibuka'), str(error))
             return
         try:
-            if picker.exec_() == QDialog.Accepted:
+            if picker.exec() == QDialog.DialogCode.Accepted:
                 self.gcp.setText(picker.csv_path)
         finally:
             picker.close_preview()
@@ -200,8 +200,8 @@ class BatchDialog(QDialog):
             button.clicked.connect(handler)
             actions.addWidget(button)
         actions.addStretch()
-        controls = localize_buttons(QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel))
-        self.run_button = controls.button(QDialogButtonBox.Ok)
+        controls = localize_buttons(QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel))
+        self.run_button = controls.button(QDialogButtonBox.StandardButton.Ok)
         self.run_button.setText(tr('Jalankan antrean'))
         self.run_button.setEnabled(False)
         controls.accepted.connect(self.accept)
@@ -210,7 +210,7 @@ class BatchDialog(QDialog):
 
     def add_scene(self):
         dialog = OrthoDialog(self)
-        if dialog.exec_() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         job = dialog.settings
         if any(other[6] == job[6] for other in self.jobs):
@@ -252,11 +252,11 @@ class BatchDialog(QDialog):
             field.setValue(round(value*100) if attr in ("correlation", "ambiguity") else value)
             widgets[attr] = field
             form.addRow(label, field)
-        controls = localize_buttons(QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel))
+        controls = localize_buttons(QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel))
         controls.accepted.connect(dialog.accept)
         controls.rejected.connect(dialog.reject)
         form.addRow(controls)
-        if dialog.exec_() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         values = {attr: field.value() for attr, field in widgets.items()}
         for attr in ("correlation", "ambiguity"):
@@ -349,7 +349,7 @@ class OrthoPlugin:
         if self.project_dock is None:
             self.ensure_language()
             self.project_dock = ProjectDock(self)
-            self.iface.addDockWidget(Qt.RightDockWidgetArea, self.project_dock)
+            self.iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.project_dock)
         self.project_dock.show()
         self.project_dock.raise_()
 
@@ -385,7 +385,7 @@ class OrthoPlugin:
     def open_dialog(self):
         self.ensure_language()
         dialog = OrthoDialog(self.iface.mainWindow())
-        if dialog.exec_() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         settings = dialog.settings
         self.start_task("Orthorektifikasi", settings[0], settings[6],
@@ -394,14 +394,14 @@ class OrthoPlugin:
     def open_batch(self):
         self.ensure_language()
         dialog = BatchDialog(self.iface.mainWindow())
-        result = dialog.exec_()
+        result = dialog.exec()
         jobs = tuple(dialog.jobs)
         if result == BatchDialog.MATCH:
             from dataclasses import replace
             config = replace(dialog.match_options, radius=dialog.radius.value())
             self.start_matching(jobs, dialog.tie_path, config)
             return
-        if result != QDialog.Accepted or not jobs:
+        if result != QDialog.DialogCode.Accepted or not jobs:
             return
         outputs = []
         failures = []
@@ -475,7 +475,7 @@ class OrthoPlugin:
     def open_mosaic(self, on_success=None):
         self.ensure_language()
         dialog = MosaicDialog(self.iface.mainWindow(), OrthoDialog.file_row)
-        if dialog.exec_() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         settings = dialog.settings
         self.start_task(tr('Mosaik DEM'), settings[0][0], settings[1],
@@ -484,7 +484,7 @@ class OrthoPlugin:
     def open_pansharpen(self):
         self.ensure_language()
         dialog = PanDialog(self.iface.mainWindow(), OrthoDialog.file_row)
-        if dialog.exec_() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         settings = dialog.settings
         if dialog.auto:

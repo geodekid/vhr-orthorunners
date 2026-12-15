@@ -38,7 +38,7 @@ def measured_points(paths):
 
 def polygon_shapefile(path):
     layer = QgsVectorLayer(path, tr('Area klip'), "ogr")
-    if not layer.isValid() or not layer.crs().isValid() or layer.geometryType() != QgsWkbTypes.PolygonGeometry:
+    if not layer.isValid() or not layer.crs().isValid() or layer.geometryType() != QgsWkbTypes.GeometryType.PolygonGeometry:
         raise ValueError(tr('Pilih shapefile poligon yang memiliki CRS valid.'))
     transform = QgsCoordinateTransform(layer.crs(), QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
     geometries = []
@@ -126,7 +126,7 @@ class ClipDialog(QDialog):
         self.canvas.setLayers(self.layers)
         self.full_extent = extent
         self.reset_extent()
-        self.band = QgsRubberBand(self.canvas, QgsWkbTypes.PolygonGeometry)
+        self.band = QgsRubberBand(self.canvas, QgsWkbTypes.GeometryType.PolygonGeometry)
         self.band.setColor(QColor("#ffbf49"))
         self.band.setFillColor(QColor(255, 191, 73, 48))
         self.band.setWidth(2)
@@ -147,8 +147,8 @@ class ClipDialog(QDialog):
             button = QPushButton(name)
             button.clicked.connect(handler)
             tools.addWidget(button)
-        buttons = localize_buttons(QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel))
-        buttons.button(QDialogButtonBox.Ok).setText(tr('Pakai area ini'))
+        buttons = localize_buttons(QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel))
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr('Pakai area ini'))
         buttons.accepted.connect(self.accept_area)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -163,16 +163,16 @@ class ClipDialog(QDialog):
     def redraw(self):
         self.vertices.clear()
         self.geometry = None
-        self.band.reset(QgsWkbTypes.PolygonGeometry)
+        self.band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         self.canvas.setMapTool(self.capture)
 
     def add_vertex(self, point, button):
-        if button == Qt.LeftButton:
+        if button == Qt.MouseButton.LeftButton:
             if self.geometry is not None:
                 self.redraw()
             self.vertices.append(QgsPointXY(point))
             self.band.addPoint(point)
-        elif button == Qt.RightButton and self.vertices:
+        elif button == Qt.MouseButton.RightButton and self.vertices:
             self.close_polygon()
 
     def close_polygon(self):
