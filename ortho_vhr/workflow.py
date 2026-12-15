@@ -19,6 +19,7 @@ from qgis.core import (
     QgsProject, QgsRasterLayer, QgsRectangle, QgsTask, QgsVectorLayer,
 )
 from qgis.gui import QgsProjectionSelectionWidget
+from qgis.core import QgsMessageLog
 
 from .accuracy import AccuracyDialog, independent_points
 from .block import solve_block, transfer_shift
@@ -401,12 +402,16 @@ class ProjectDock(QDockWidget):
                 if scene.get(kind):
                     try:
                         candidate = scene_utm(scene[kind], scene.get(kind + "_rpc", ""))
-                    except (RuntimeError, ValueError, OSError, KeyError):
-                        continue
-                    if metric_crs(candidate):
-                        self.crs.setCrs(candidate)
-                        self.status.setText(tr("CRS ortho dipilih dari lokasi scene pertama: {crs}").format(crs=candidate.authid()))
-                        return
+                    except (RuntimeError, ValueError, OSError, KeyError) as error:
+                        QgsMessageLog.logMessage(
+                            f"Could not suggest an output CRS from a {kind.upper()} input ({type(error).__name__}).",
+                            "VHR Orthorunners",
+                        )
+                    else:
+                        if metric_crs(candidate):
+                            self.crs.setCrs(candidate)
+                            self.status.setText(tr("CRS ortho dipilih dari lokasi scene pertama: {crs}").format(crs=candidate.authid()))
+                            return
 
     def remove_scene(self):
         index = self.items.currentRow()

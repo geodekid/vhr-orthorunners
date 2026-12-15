@@ -131,8 +131,11 @@ class OrthoDialog(QDialog):
                 if metric_crs(candidate):
                     self.crs.setCrs(candidate)
                     crs = candidate
-            except (RuntimeError, ValueError, OSError, KeyError):
-                pass
+            except (RuntimeError, ValueError, OSError, KeyError) as error:
+                QgsMessageLog.logMessage(
+                    f"Could not suggest an output CRS from the selected image ({type(error).__name__}).",
+                    "VHR Orthorunners",
+                )
         if not Path(image).is_file() or not Path(dem).is_file() or (rpc and not Path(rpc).is_file()):
             message = tr('Pilih citra, DEM, dan file RPC yang tersedia jika diperlukan.')
         elif self.mode.currentData() and not Path(gcp).is_file():

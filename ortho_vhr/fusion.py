@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from uuid import uuid4
 from tempfile import TemporaryDirectory
-from xml.etree.ElementTree import Element, SubElement, tostring
+from html import escape
 
 import numpy as np
 from osgeo import gdal, osr
@@ -182,20 +182,25 @@ def native_grid(path, raster, geotransform):
 
 
 def make_vrt(pan_path, ms_path, bands, native):
-    root = Element("VRTDataset", subClass="VRTPansharpenedDataset")
-    options = SubElement(root, "PansharpeningOptions")
-    SubElement(options, "Algorithm").text = "WeightedBrovey"
-    SubElement(options, "NumThreads").text = "2"
-    SubElement(options, "Resampling").text = "Cubic"
-    SubElement(options, "SpatialExtentAdjustment").text = "NoneWithoutWarning" if native else "Intersection"
-    for index, path in enumerate((pan_path, *(ms_path for _ in range(bands)))):
-        if index == 0:
-            source = SubElement(options, "PanchroBand")
-        else:
-            source = SubElement(options, "SpectralBand", dstBand=str(index))
-        SubElement(source, "SourceFilename", relativeToVRT="0").text = str(path)
-        SubElement(source, "SourceBand").text = str(max(1, index))
-    return tostring(root, encoding="unicode")
+    # The VRT structure is fixed. File paths are escaped as XML text nodes.
+    pan = escape(str(pan_path))
+    ms = escape(str(ms_path))
+    extent = "NoneWithoutWarning" if native else "Intersection"
+    spectral = "".join(
+        f'<SpectralBand dstBand="{index}">'
+        f'<SourceFilename relativeToVRT="0">{ms}</SourceFilename>'
+        f"<SourceBand>{index}</SourceBand></SpectralBand>"
+        for index in range(1, bands + 1)
+    )
+    return (
+        '<VRTDataset subClass="VRTPansharpenedDataset"><PansharpeningOptions>'
+        "<Algorithm>WeightedBrovey</Algorithm><NumThreads>2</NumThreads>"
+        "<Resampling>Cubic</Resampling>"
+        f"<SpatialExtentAdjustment>{extent}</SpatialExtentAdjustment>"
+        f'<PanchroBand><SourceFilename relativeToVRT="0">{pan}</SourceFilename>'
+        "<SourceBand>1</SourceBand></PanchroBand>"
+        f"{spectral}</PansharpeningOptions></VRTDataset>"
+    )
 
 
 def validate_ortho(pan, ms):

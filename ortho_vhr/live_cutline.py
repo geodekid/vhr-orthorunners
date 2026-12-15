@@ -10,6 +10,7 @@ from qgis.PyQt.QtCore import QObject, QTimer
 from qgis.PyQt.QtGui import QColor
 from qgis.core import QgsApplication, QgsCoordinateTransform, QgsFillSymbol, QgsGeometry, QgsProject, QgsRasterLayer, QgsSingleSymbolRenderer, QgsTask, QgsWkbTypes
 from qgis.gui import QgsRubberBand
+from qgis.core import QgsMessageLog
 
 from .image_mosaic import render_mosaic
 from .reshape import ReshapeTool, line_parts, polygon_boundary
@@ -85,8 +86,11 @@ class LiveCutline(QObject):
             try:
                 area = transform.transformBoundingBox(self.canvas.extent())
                 extent = area.xMinimum(), area.yMinimum(), area.xMaximum(), area.yMaximum()
-            except RuntimeError:
-                pass
+            except RuntimeError as error:
+                QgsMessageLog.logMessage(
+                    f"Preview extent transform failed ({type(error).__name__}). Using full coverage.",
+                    "VHR Orthorunners",
+                )
         revision = self.revision
         output = str(Path(self.folder.name) / f"{uuid4().hex}.tif")
 
@@ -133,8 +137,11 @@ class LiveCutline(QObject):
             project.removeMapLayer(self.preview)
             try:
                 Path(self.shown_path).unlink(missing_ok=True)
-            except OSError:
-                pass
+            except OSError as error:
+                QgsMessageLog.logMessage(
+                    f"Could not remove the previous preview ({type(error).__name__}).",
+                    "VHR Orthorunners",
+                )
         self.preview, self.shown_path = preview.id(), path
         self.dock.status.setText(tr('Preview diperbarui. Sketsa batas baru dengan klik, lalu klik kanan. Simpan edit layer untuk ekspor.'))
 
