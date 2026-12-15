@@ -1,0 +1,15 @@
+[general]
+name=VHR Orthorunners
+description=Orthorectify and mosaic very-high-resolution satellite imagery in QGIS using RPCs, DEMs, ground control and independent accuracy checks.
+version=1.0.0
+qgisMinimumVersion=3.34
+qgisMaximumVersion=3.99
+author=VHR Orthorunners
+email=
+category=Raster
+icon=icon.svg
+experimental=False
+tags=orthorectification, satellite imagery, remote sensing, raster, RPC, DEM, pansharpening, mosaicking, CE90
+about=VHR Orthorunners guides single-scene and multi-scene projects from sensor-geometry imagery to orthorectified PAN and multispectral GeoTIFFs. Use rational polynomial coefficients (RPCs) and an elevation model (DEM), optionally with ground control points to estimate RPC bias. Connect overlapping scenes with tie points for block adjustment and use independent check points for horizontal RMSE and CE90 reporting.
+    Clip orthorectification with a drawn polygon or a polygon shapefile, pansharpen matching PAN and multispectral scenes, and reorder bands per scene before mosaicking. Build automatic cutlines, reshape shared boundaries with a live PAN or multispectral preview, and blend overlaps with optional color balancing.
+    Projects retain scene inputs and processing settings. The Indonesian and English interfaces include help and exportable HTML project reports. Use imagery with readable RPC metadata and a DEM with known vertical reference. Orthorectified outputs use a projected CRS with metre units.
