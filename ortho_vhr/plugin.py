@@ -19,6 +19,7 @@ from .picker import GcpPicker
 from .fusion import PanDialog, ortho_then_fuse, pansharpen, pansharpen_with_preview, preview_path
 from .ties import MatchSettings, MatchingCancelled, generate_tie_points
 from .dem_mosaic import MosaicDialog, mosaic
+from .standalone_ce90 import standalone_ce90
 from .workflow import ProjectDock
 from .i18n import choose_language, language, retranslate_widget, tr
 from .metric import metric_crs, scene_utm
@@ -293,6 +294,7 @@ class OrthoPlugin:
         self.tasks = set()
         self.active = False
         self.project_dock = None
+        self.image_mosaic_dock = None
 
     def initGui(self):
         self.active = True
@@ -303,6 +305,10 @@ class OrthoPlugin:
         self.pan_action = QAction(QIcon(str(Path(__file__).with_name("fusion.svg"))), tr('Pansharpen PAN dan multispektral'), self.iface.mainWindow())
         self.pan_action.triggered.connect(self.open_pansharpen)
         self.iface.addPluginToRasterMenu("VHR Orthorunners", self.pan_action)
+        self.iface.addRasterToolBarIcon(self.pan_action)
+        self.image_mosaic_action = self.add_product_action("image-mosaic.svg", tr("Mosaik citra mandiri"),
+                                                          self.open_image_mosaic)
+        self.ce90_action = self.add_product_action("ce90.svg", tr("Uji CE90 mandiri"), self.open_ce90)
         self.batch_action = QAction(QIcon(str(Path(__file__).with_name("batch.svg"))), tr('Ortho beberapa scene dan tie point'), self.iface.mainWindow())
         self.batch_action.triggered.connect(self.open_batch)
         self.iface.addPluginToRasterMenu("VHR Orthorunners", self.batch_action)
@@ -319,13 +325,22 @@ class OrthoPlugin:
         self.options_action.triggered.connect(self.open_options)
         self.iface.addPluginToRasterMenu("VHR Orthorunners", self.options_action)
 
+    def add_product_action(self, icon, title, handler):
+        action = QAction(QIcon(str(Path(__file__).with_name(icon))), title, self.iface.mainWindow())
+        action.triggered.connect(handler)
+        self.iface.addPluginToRasterMenu("VHR Orthorunners", action)
+        self.iface.addRasterToolBarIcon(action)
+        return action
+
     def unload(self):
         self.active = False
         self.iface.removePluginRasterMenu("VHR Orthorunners", self.action)
         self.iface.removeRasterToolBarIcon(self.action)
         self.action.deleteLater()
-        self.iface.removePluginRasterMenu("VHR Orthorunners", self.pan_action)
-        self.pan_action.deleteLater()
+        for action in (self.pan_action, self.image_mosaic_action, self.ce90_action):
+            self.iface.removePluginRasterMenu("VHR Orthorunners", action)
+            self.iface.removeRasterToolBarIcon(action)
+            action.deleteLater()
         self.iface.removePluginRasterMenu("VHR Orthorunners", self.batch_action)
         self.batch_action.deleteLater()
         self.iface.removePluginRasterMenu("VHR Orthorunners", self.mosaic_action)
@@ -336,12 +351,13 @@ class OrthoPlugin:
         self.help_action.deleteLater()
         self.iface.removePluginRasterMenu("VHR Orthorunners", self.options_action)
         self.options_action.deleteLater()
-        if self.project_dock is not None:
-            if self.project_dock.live_cutline:
-                self.project_dock.live_cutline.stop()
-            self.iface.removeDockWidget(self.project_dock)
-            self.project_dock.deleteLater()
-            self.project_dock = None
+        for dock in (self.project_dock, self.image_mosaic_dock):
+            if dock is not None:
+                if dock.live_cutline:
+                    dock.live_cutline.stop()
+                self.iface.removeDockWidget(dock)
+                dock.deleteLater()
+        self.project_dock = self.image_mosaic_dock = None
         for task in tuple(self.tasks):
             task.cancel()
 
@@ -353,6 +369,18 @@ class OrthoPlugin:
         self.project_dock.show()
         self.project_dock.raise_()
 
+    def open_image_mosaic(self):
+        if self.image_mosaic_dock is None:
+            self.ensure_language()
+            self.image_mosaic_dock = ProjectDock(self, standalone=True)
+            self.iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.image_mosaic_dock)
+        self.image_mosaic_dock.show()
+        self.image_mosaic_dock.raise_()
+
+    def open_ce90(self):
+        self.ensure_language()
+        standalone_ce90(self.iface.mainWindow())
+
     def ensure_language(self):
         if choose_language(self.iface.mainWindow(), first_only=True):
             self.update_language()
@@ -361,6 +389,9 @@ class OrthoPlugin:
         previous = language()
         if choose_language(self.iface.mainWindow()):
             self.update_language()
+            if self.image_mosaic_dock is not None:
+                retranslate_widget(self.image_mosaic_dock, previous)
+                self.image_mosaic_dock.update_color_reference()
             if self.project_dock is not None:
                 retranslate_widget(self.project_dock, previous)
                 self.project_dock.update_pixel_units()
@@ -370,6 +401,8 @@ class OrthoPlugin:
         for action, label in (
             (self.action, tr('Proyek VHR Orthorunners')),
             (self.pan_action, tr('Pansharpen PAN dan multispektral')),
+            (self.image_mosaic_action, tr('Mosaik citra mandiri')),
+            (self.ce90_action, tr('Uji CE90 mandiri')),
             (self.batch_action, tr('Ortho beberapa scene dan tie point')),
             (self.mosaic_action, tr('Mosaik DEM')),
             (self.single_action, tr('Ortorektifikasi satu citra')),

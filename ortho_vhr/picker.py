@@ -2,6 +2,7 @@
 from .i18n import localize_buttons, tr
 import csv
 import math
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -64,6 +65,19 @@ def write_csv(path, points, observations, transform, roles=None):
         writer.writerows(rows)
 
 
+
+class ResidualItem(QTableWidgetItem):
+    def __lt__(self, other):
+        def sort_key(value):
+            try:
+                return 0, float(value)
+            except ValueError:
+                parts = re.split(r"(\d+)", value.casefold())
+                return 1, tuple(int(part) if index % 2 else part for index, part in enumerate(parts))
+
+        return sort_key(self.text()) < sort_key(other.text())
+
+
 class GcpPicker(QDialog):
     def __init__(self, image, rpc, parent):
         super().__init__(parent)
@@ -122,6 +136,7 @@ class GcpPicker(QDialog):
         self.quality = QLabel(tr('Belum ada GCP yang diukur.'))
         layout.addWidget(self.quality)
         self.residuals = QTableWidget(0, 6)
+        self.residuals.setSortingEnabled(True)
         self.residuals.setHorizontalHeaderLabels(["ID", tr('Peran'), tr('Δ kolom (px)'), tr('Δ baris (px)'), "Residual (px)", "Residual (m)"])
         self.residuals.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.residuals.setMaximumHeight(150)
@@ -383,6 +398,14 @@ class GcpPicker(QDialog):
         return ground, (projected[0] - 0.5, projected[1] - 0.5)
 
     def update_residuals(self):
+        sorting = self.residuals.isSortingEnabled()
+        self.residuals.setSortingEnabled(False)
+        try:
+            self.populate_residuals()
+        finally:
+            self.residuals.setSortingEnabled(sorting)
+
+    def populate_residuals(self):
         self.residuals.setRowCount(0)
         self.bias = None
         if not self.observations:
@@ -422,7 +445,7 @@ class GcpPicker(QDialog):
                 values = (name, role, f"{rx-dx:.3f}", f"{ry-dy:.3f}", f"{pixel_error:.3f}",
                           "—" if meters is None else f"{meters:.3f}")
                 for column, value in enumerate(values):
-                    self.residuals.setItem(index, column, QTableWidgetItem(value))
+                    self.residuals.setItem(index, column, ResidualItem(value))
             parts = []
             for role, (pixels, meters) in errors.items():
                 if not pixels:

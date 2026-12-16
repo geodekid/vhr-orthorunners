@@ -233,8 +233,8 @@ def create_cutlines(sources, destination, progress, content_aware=False):
     return True
 
 
-def balance_gains(rasters, reference, progress):
-    """Estimate bounded gains per band from positive samples in image overlaps."""
+def overlap_corrections(rasters, reference, progress, preferred_anchor=0, midpoint=False):
+    """Estimate per-band contrast and brightness from coincident overlap samples."""
     def extent(raster):
         x, dx, _, y, _, dy = raster.GetGeoTransform()
         return x, y + dy * raster.RasterYSize, x + dx * raster.RasterXSize, y
@@ -271,20 +271,27 @@ def balance_gains(rasters, reference, progress):
         (values_a, valid_a), (values_b, valid_b) = previews
         for band, observations in enumerate(records):
             va, vb = values_a[band], values_b[band]
-            mask = valid_a & valid_b & (va > 0) & (vb > 0)
-            if mask.sum() >= 64:
-                ratio = float(np.median(np.log(va[mask].astype(float)) - np.log(vb[mask].astype(float))))
-                observations.append((a, b, ratio))
+            mask = valid_a & valid_b & np.isfinite(va) & np.isfinite(vb)
+            if mask.sum() < 64:
+                continue
+            low_a, center_a, high_a = np.percentile(va[mask], (15, 50, 85))
+            low_b, center_b, high_b = np.percentile(vb[mask], (15, 50, 85))
+            spread_a, spread_b = high_a - low_a, high_b - low_b
+            ratio = math.log(spread_a / spread_b) if min(spread_a, spread_b) > 1e-6 else 0.0
+            observations.append((a, b, ratio, center_a, center_b))
 
     gains = np.ones((len(rasters), bands))
+    offsets = np.zeros_like(gains)
+    if not any(records):
+        raise ValueError("Penyeimbangan warna memerlukan piksel valid yang bertampalan.")
     for band, observations in enumerate(records):
         neighbors = [set() for _ in rasters]
-        for a, b, _ in observations:
+        for a, b, *_ in observations:
             neighbors[a].add(b)
             neighbors[b].add(a)
         unseen = set(range(len(rasters)))
         while unseen:
-            anchor = min(unseen)
+            anchor = preferred_anchor if preferred_anchor in unseen else min(unseen)
             group = {anchor}
             frontier = [anchor]
             while frontier:
@@ -295,21 +302,34 @@ def balance_gains(rasters, reference, progress):
             if len(group) == 1:
                 continue
             variables = {scene: i for i, scene in enumerate(sorted(group - {anchor}))}
-            equations = [(a, b, ratio) for a, b, ratio in observations if a in group]
+            equations = [record for record in observations if record[0] in group]
             matrix = np.zeros((len(equations), len(variables)))
-            for row, (a, b, _) in enumerate(equations):
+            for row, (a, b, *_) in enumerate(equations):
                 if a != anchor:
                     matrix[row, variables[a]] = -1
                 if b != anchor:
                     matrix[row, variables[b]] = 1
-            solution = np.linalg.lstsq(matrix, [ratio for _, _, ratio in equations], rcond=None)[0]
+            solution = np.linalg.lstsq(matrix, [record[2] for record in equations], rcond=None)[0]
+            indices = sorted(group)
             for scene, index in variables.items():
-                gains[scene, band] = math.exp(float(np.clip(solution[index], -math.log(2), math.log(2))))
-    return gains
+                gains[scene, band] = math.exp(float(np.clip(solution[index], -math.log(16), math.log(16))))
+            differences = [gains[a, band] * median_a - gains[b, band] * median_b
+                           for a, b, _, median_a, median_b in equations]
+            solution = np.linalg.lstsq(matrix, differences, rcond=None)[0]
+            for scene, index in variables.items():
+                offsets[scene, band] = solution[index]
+            if midpoint:
+                inverse_gains = 1 / gains[indices, band]
+                mean_gain = np.mean(inverse_gains)
+                mean_offset = -np.mean(offsets[indices, band] * inverse_gains)
+                gains[indices, band] *= mean_gain
+                offsets[indices, band] = offsets[indices, band] * mean_gain + mean_offset
+    return gains, offsets
 
 
 def render_mosaic(sources, cutlines, destination, blend, preview, progress, balance=False,
-                  order="", preview_sources=None, edited=None, preview_extent=None, preview_orders=None):
+                  order="", preview_sources=None, edited=None, preview_extent=None, preview_orders=None,
+                  overviews=False):
     rasters, reference = inspect(sources)
     dataset = ogr.Open(cutlines)
     layer = dataset.GetLayerByName("cutlines") if dataset else None
@@ -365,16 +385,24 @@ def render_mosaic(sources, cutlines, destination, blend, preview, progress, bala
         xres *= scale
         yres *= scale
         blend = blend / scale
-    gains = balance_gains(rasters, reference, progress) if balance else None
-    if balance and gains is None:
-        return False
+    strength, anchor = balance if isinstance(balance, tuple) else (float(balance), 0)
+    gains = offsets = None
+    if strength:
+        correction = overlap_corrections(rasters, reference, progress, anchor or 0, anchor is None)
+        if correction is None:
+            return False
+        gains, offsets = correction
+        gains = 1 + strength * (gains - 1)
+        offsets *= strength
     with TemporaryDirectory(prefix="vhr_mosaik_", dir=Path(destination).parent) as directory:
         staged = []
         for index, (source, raster) in enumerate(zip(sources, rasters)):
             input_path = raster if preview_orders else source
-            if gains is not None and not np.allclose(gains[index], 1):
+            if gains is not None and (not np.allclose(gains[index], 1)
+                                      or not np.allclose(offsets[index], 0)):
                 corrected = str(Path(directory) / f"gain_{index}.vrt")
-                scales = [[0, 1, 0, float(gain)] for gain in gains[index]]
+                scales = [[0, 1, float(offset), float(gain + offset)]
+                          for gain, offset in zip(gains[index], offsets[index])]
                 scales.extend([[0, 1, 0, 1]] * (raster.RasterCount - len(scales)))
                 vrt = gdal.Translate("" if preview_orders else corrected, raster, format="VRT", scaleParams=scales)
                 if vrt is None:
@@ -383,11 +411,46 @@ def render_mosaic(sources, cutlines, destination, blend, preview, progress, bala
                 vrt = None
             staged.append(input_path)
         output = Path(directory) / "mosaic.tif"
+        build_pyramid = overviews and not preview
+        render_fraction = 0.7 if build_pyramid else 0.8
         if not compose(staged, geometry, output, reference, xres, yres, blend, order,
-                       lambda fraction, message, data: progress(0.2 + 0.8 * fraction, message, data), bounds):
+                       lambda fraction, message, data: progress(0.2 + render_fraction * fraction, message, data), bounds):
+            return False
+        if build_pyramid and not build_mosaic_overviews(output, progress):
             return False
         publish(output, Path(destination))
     return True
+
+
+def build_mosaic_overviews(path, progress):
+    """Build internal GeoTIFF overview levels before publishing."""
+    raster = gdal.Open(str(path), gdal.GA_Update)
+    if raster is None:
+        raise RuntimeError("GeoTIFF mosaik gagal dibuka untuk membuat piramida.")
+    longest = max(raster.RasterXSize, raster.RasterYSize)
+    levels = []
+    level = 2
+    while longest > 256 * (level // 2):
+        levels.append(level)
+        level *= 2
+    if levels:
+        def callback(fraction, message, data):
+            return progress(0.9 + 0.1 * fraction, message, data)
+
+        if not callback(0, "", None):
+            return False
+        try:
+            error = raster.BuildOverviews("AVERAGE", levels, callback=callback)
+        except RuntimeError:
+            if not callback(1, "", None):
+                return False
+            raise
+        if not callback(1, "", None):
+            return False
+        if error != gdal.CE_None:
+            raise RuntimeError("Gagal membangun piramida GeoTIFF mosaik.")
+    raster = None
+    return progress(1, "", None)
 
 
 def preview_band_view(raster, order):

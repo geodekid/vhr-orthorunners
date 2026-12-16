@@ -34,6 +34,7 @@ from .metric import metric_crs, scene_utm
 from .output_dialogs import BandOrderDialog, OutputNames, choose_output
 from .project_report import build_report
 from .picker import GcpPicker
+from .tie_editor import TieEditor
 from .ties import MatchSettings, MatchingCancelled, RpcScene, generate_tie_points
 
 
@@ -127,7 +128,7 @@ class SceneDialog(QDialog):
 
 
 class ProjectDock(QDockWidget):
-    def __init__(self, plugin):
+    def __init__(self, plugin, standalone=False):
         super().__init__(tr('Proyek VHR Orthorunners'), plugin.iface.mainWindow())
         self.setObjectName("OrthoVhrProject")
         self.plugin = plugin
@@ -207,6 +208,14 @@ class ProjectDock(QDockWidget):
         form = QFormLayout()
         points.addLayout(form)
         self.ties = file_row(self, form, tr('CSV tie point'), CSV)
+        tie_controls = QWidget()
+        tie_row = QHBoxLayout(tie_controls)
+        tie_row.setContentsMargins(0, 0, 0, 0)
+        for label, existing in ((tr("Buat tie point manual"), False), (tr("Edit CSV tie point"), True)):
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked=False, existing=existing: self.edit_ties(existing))
+            tie_row.addWidget(button)
+        form.addRow(tie_controls)
         self.radius = number(form, tr('Radius pencarian (px pratinjau)'), 2, 96, 24)
         self.score = number(form, tr('Korelasi minimum'), 0.50, 0.99, 0.75, 2)
         self.target = number(form, tr('Target titik per pasangan'), 5, 150, 40)
@@ -243,10 +252,16 @@ class ProjectDock(QDockWidget):
         sources = self.section(mosaic, tr('4.1 Sumber dan cutline'))
         form = QFormLayout()
         sources.addLayout(form)
+        if standalone:
+            import_sources = QPushButton(tr("Pilih GeoTIFF sumber"))
+            import_sources.clicked.connect(self.load_mosaic_files)
+            form.addRow(import_sources)
         self.mosaic_kind = QComboBox()
         for name, key in ((tr('Hasil pansharpen'), "fusi"), (tr('Ortho PAN'), "pan"), (tr('Ortho MS'), "ms")):
-            self.mosaic_kind.addItem(name, key)
-        form.addRow(tr('Produk sumber'), self.mosaic_kind)
+            if not standalone or key == 'fusi':
+                self.mosaic_kind.addItem(name, key)
+        if not standalone:
+            form.addRow(tr('Produk sumber'), self.mosaic_kind)
         self.mosaic_items = QListWidget()
         self.mosaic_items.setMaximumHeight(115)
         form.addRow(tr('Scene dalam mosaik'), self.mosaic_items)
@@ -256,21 +271,52 @@ class ProjectDock(QDockWidget):
         self.content_aware = QCheckBox(tr('Cari beda piksel minimum untuk dua scene'))
         self.content_aware.setChecked(True)
         form.addRow(self.content_aware)
-        self.balance = QCheckBox(tr('Seimbangkan warna dari overlap'))
-        self.balance.setChecked(True)
-        form.addRow(self.balance)
         self.blend = number(form, tr('Radius blending cutline (px produk)'), 0, 250, 64)
         self.band_order = QLineEdit()
         self.band_order.setPlaceholderText(tr('Mis. 3,2,1 untuk Red, Green, Blue'))
         self.buttons(sources, (tr('Buat cutline'), self.make_cutlines), (tr('Buka di QGIS'), self.open_cutlines))
         editing = self.section(mosaic, tr('4.2 Edit cutline'))
-        self.buttons(editing, ("Reshape · MS", lambda: self.start_live_cutline("ms")),
-                     ("Reshape · PAN", lambda: self.start_live_cutline("pan")),
-                     (tr('Simpan cutline'), self.save_cutline_edits))
-        output = self.section(mosaic, tr('4.3 Preview dan ekspor'))
+        if standalone:
+            self.buttons(editing, (tr("Reshape citra sumber"), lambda: self.start_live_cutline("fusi")),
+                         (tr("Simpan cutline"), self.save_cutline_edits))
+        else:
+            self.buttons(editing, ("Reshape · MS", lambda: self.start_live_cutline("ms")),
+                         ("Reshape · PAN", lambda: self.start_live_cutline("pan")),
+                         (tr('Simpan cutline'), self.save_cutline_edits))
+        color = self.section(mosaic, tr('4.3 Penyeimbangan warna'))
+        color_form = QFormLayout()
+        color.addLayout(color_form)
+        self.balance = QCheckBox(tr('Seimbangkan warna dari overlap'))
+        self.balance.setChecked(True)
+        color_form.addRow(self.balance)
+        self.balance_strength = QSpinBox()
+        self.balance_strength.setRange(0, 100)
+        self.balance_strength.setValue(100)
+        self.balance_strength.setSuffix(" %")
+        color_form.addRow(tr('Kekuatan koreksi'), self.balance_strength)
+        self.balance_reference = QLineEdit()
+        self.balance_reference.setReadOnly(True)
+        color_form.addRow(tr('Scene acuan warna'), self.balance_reference)
+        self.balance_source = ""
+        self.balance_target = QComboBox()
+        self.balance_target.addItem(tr("Seimbangkan ke tengah"), "midpoint")
+        self.balance_target.addItem(tr("Ikuti scene acuan"), "reference")
+        color_form.addRow(tr("Target penyeimbangan"), self.balance_target)
+        self.balance_reference_button = QPushButton(tr("Pilih scene acuan"))
+        self.balance_reference_button.clicked.connect(self.choose_color_reference)
+        color.addWidget(self.balance_reference_button)
+        self.balance_target.currentIndexChanged.connect(self.update_color_reference)
+        self.update_color_reference()
+        note = QLabel(tr('Samakan kanal RGB setiap scene pada tahap Produk. Periksa warna pada preview mosaik sebelum ekspor.'))
+        note.setWordWrap(True)
+        color.addWidget(note)
+        output = self.section(mosaic, tr('4.4 Preview dan ekspor'))
         export_form = QFormLayout()
         output.addLayout(export_form)
         export_form.addRow(tr("Urutan band ekspor"), self.band_order)
+        self.mosaic_overviews = QCheckBox(tr("Buat piramida internal GeoTIFF"))
+        self.mosaic_overviews.setChecked(True)
+        export_form.addRow(self.mosaic_overviews)
         self.buttons(output, (tr('Lihat dan susun band mosaik…'), self.configure_mosaic_bands))
         self.buttons(output, (tr('Preview mosaik'), lambda: self.render(True)), (tr('Ekspor mosaik'), lambda: self.render(False)))
         self.buttons(output, (tr('Ekspor ulang band GeoTIFF…'), self.reorder_export))
@@ -286,6 +332,11 @@ class ProjectDock(QDockWidget):
         self.cancel.setEnabled(False)
         self.cancel.clicked.connect(self.cancel_task)
         outer.addWidget(self.cancel)
+        if standalone:
+            self.setWindowTitle(tr("Mosaik citra mandiri"))
+            for index in range(self.tabs.count() - 1):
+                self.tabs.setTabVisible(index, False)
+            self.tabs.setCurrentIndex(self.tabs.count() - 1)
         self.refresh()
 
     def tab(self, title):
@@ -461,8 +512,11 @@ class ProjectDock(QDockWidget):
                 "score": self.score.value(), "target": self.target.value(),
                 "cutlines": self.cutlines.text().strip(), "blend": self.blend.value(), "clip": self.clip,
                 "content_aware": self.content_aware.isChecked(),
-                "balance": self.balance.isChecked(), "band_order": self.band_order.text().strip(),
-                "mosaic_kind": self.mosaic_kind.currentIndex()}
+                "balance": self.balance.isChecked(), "balance_strength": self.balance_strength.value(),
+                "balance_source": self.balance_source, "balance_target": self.balance_target.currentData(),
+                "band_order": self.band_order.text().strip(),
+                "mosaic_kind": self.mosaic_kind.currentIndex(),
+                "mosaic_overviews": self.mosaic_overviews.isChecked()}
 
     def save(self):
         path, _ = QFileDialog.getSaveFileName(self, tr('Simpan proyek VHR Orthorunners'), self.project_file, PROJECT)
@@ -526,7 +580,13 @@ class ProjectDock(QDockWidget):
         self.normalize_pan.setChecked(settings["normalize_pan"])
         self.content_aware.setChecked(settings["content_aware"])
         self.balance.setChecked(settings["balance"])
+        self.balance_strength.setValue(settings.get("balance_strength", 100))
+        self.balance_source = settings.get("balance_source", "")
+        target = settings.get("balance_target", "reference")
+        self.balance_target.setCurrentIndex(max(0, self.balance_target.findData(target)))
+        self.update_color_reference()
         self.band_order.setText(settings.get("band_order", ""))
+        self.mosaic_overviews.setChecked(settings.get("mosaic_overviews", True))
         crs = QgsCoordinateReferenceSystem()
         crs.createFromWkt(settings["crs"])
         self.crs.setCrs(crs)
@@ -724,6 +784,34 @@ class ProjectDock(QDockWidget):
 
         self.start(tr('Hitung cakupan scene'), run, finish)
 
+    def edit_ties(self, existing):
+        try:
+            if len(self.scenes) < 2:
+                raise ValueError(tr("Tambahkan minimal dua scene."))
+            sources = {}
+            for scene in self.scenes:
+                kind = scene.get("reference", "pan") if scene.get("pan") else "ms"
+                path = str(Path(scene[kind]).resolve())
+                sources[path] = (scene["name"], path)
+            if len(sources) != len(self.scenes):
+                raise ValueError(tr("Gunakan file referensi yang berbeda untuk setiap scene."))
+            source = self.ties.text().strip() if existing else ""
+            if existing and not source:
+                source, _ = QFileDialog.getOpenFileName(self, tr("Pilih CSV tie point"), self.folder.text(), CSV)
+                if not source:
+                    return
+            dialog = TieEditor(self, sources, source)
+            try:
+                if dialog.exec() == QDialog.DialogCode.Accepted:
+                    self.ties.setText(dialog.output)
+                    self.model_signature = None
+                    self.model.setText(tr("CSV tie point diperbarui. Hitung kembali model blok."))
+            finally:
+                dialog.release()
+                dialog.deleteLater()
+        except (OSError, ValueError, RuntimeError, TypeError, csv.Error) as error:
+            self.warn(str(error))
+
     def show_ties(self):
         path = self.ties.text().strip()
         try:
@@ -734,13 +822,15 @@ class ProjectDock(QDockWidget):
             )
             features = []
             for row in rows:
+                if not row.get("longitude_a") or not row.get("latitude_a"):
+                    continue
                 x = float(row["longitude_a"])
                 y = float(row["latitude_a"])
                 if not (-180 <= x <= 180 and -90 <= y <= 90):
                     raise ValueError(tr('Koordinat geografis tie point tidak valid.'))
                 feature = QgsFeature(layer.fields())
                 feature.setAttributes([f"{Path(row['scene_a']).name} / {Path(row['scene_b']).name}",
-                                       float(row["correlation"])])
+                                       float(row["correlation"]) if row.get("correlation") else None])
                 feature.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(x, y)))
                 features.append(feature)
             if not features:
@@ -805,6 +895,29 @@ class ProjectDock(QDockWidget):
 
         self.start(tr('Penyesuaian blok RPC'), lambda task: solve_block(jobs, filename, lambda: not task.isCanceled()), finish)
 
+    def select_processing_scenes(self, scenes, title):
+        if len(scenes) < 2:
+            return scenes
+        dialog = QDialog(self)
+        dialog.setWindowTitle(title)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(tr('Centang scene yang akan diproses.')))
+        choices = QListWidget(dialog)
+        layout.addWidget(choices)
+        for index, scene in enumerate(scenes):
+            item = QListWidgetItem(scene["name"], choices)
+            item.setData(Qt.ItemDataRole.UserRole, index)
+            item.setCheckState(Qt.CheckState.Checked)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        layout.addWidget(buttons)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        localize_buttons(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return []
+        return [scenes[item.data(Qt.ItemDataRole.UserRole)] for index in range(choices.count())
+                if (item := choices.item(index)).checkState() == Qt.CheckState.Checked]
+
     def ortho(self):
         try:
             folder = self.output_folder()
@@ -822,7 +935,10 @@ class ProjectDock(QDockWidget):
             jobs = []
             component_pairs = {}
             run_id = uuid4().hex[:8]
-            for scene in self.scenes:
+            scenes = self.select_processing_scenes(self.scenes, tr("Pilih scene untuk ortho"))
+            if not scenes:
+                return
+            for scene in scenes:
                 component_jobs = {}
                 for kind in ("pan", "ms"):
                     if scene.get(kind):
@@ -855,7 +971,15 @@ class ProjectDock(QDockWidget):
             folder = self.output_folder()
             jobs = []
             run_id = uuid4().hex[:8]
-            for scene in self.scenes:
+            candidates = [scene for scene in self.scenes if all(
+                (path := self.results.get(scene["id"], {}).get(kind)) and Path(path).is_file()
+                for kind in ("pan", "ms"))]
+            if not candidates:
+                raise ValueError(tr("Jalankan ortho PAN dan MS dari scene yang sama terlebih dahulu."))
+            scenes = self.select_processing_scenes(candidates, tr("Pilih scene untuk pansharpen"))
+            if not scenes:
+                return
+            for scene in scenes:
                 products = self.results.get(scene["id"], {})
                 pan, ms = products.get("pan"), products.get("ms")
                 if pan and ms and Path(pan).is_file() and Path(ms).is_file():
@@ -925,6 +1049,64 @@ class ProjectDock(QDockWidget):
         layer = QgsRasterLayer(path, Path(path).stem)
         if layer.isValid():
             QgsProject.instance().addMapLayer(layer)
+
+    def update_color_reference(self):
+        name = Path(self.balance_source).name if self.balance_source else tr('Otomatis')
+        use_reference = self.balance_target.currentData() == "reference"
+        self.balance_reference.setText(name if use_reference else "")
+        self.balance_reference.setEnabled(use_reference)
+        self.balance_reference_button.setEnabled(use_reference)
+
+    def choose_color_reference(self):
+        try:
+            sources = self.mosaic_sources()
+        except ValueError as error:
+            self.warn(str(error))
+            return
+        choices = {tr('Otomatis'): ""}
+        choices.update({f"{index}. {Path(path).name}": path for index, path in enumerate(sources, 1)})
+        selected = next((index for index, path in enumerate(choices.values())
+                         if path == self.balance_source), 0)
+        name, accepted = QInputDialog.getItem(self, tr('Pilih scene acuan'), tr('Scene acuan warna'),
+                                              list(choices), selected, False)
+        if accepted:
+            self.balance_source = choices[name]
+            self.update_color_reference()
+
+    def color_balance_settings(self, sources):
+        strength = self.balance_strength.value() / 100
+        if not self.balance.isChecked() or not strength:
+            return False
+        if self.balance_target.currentData() == "midpoint":
+            return strength, None
+        if self.balance_source and self.balance_source not in sources:
+            raise ValueError(tr('Scene acuan warna tidak ada dalam sumber mosaik. Pilih ulang scene acuan atau gunakan Otomatis.'))
+        anchor = sources.index(self.balance_source) if self.balance_source else 0
+        return strength, anchor
+
+    def load_mosaic_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Pilih GeoTIFF sumber"), self.folder.text(),
+                                               "GeoTIFF (*.tif *.tiff)")
+        paths = list(dict.fromkeys(paths))
+        if not paths:
+            return
+        if len(paths) < 2:
+            self.warn(tr("Pilih minimal dua GeoTIFF untuk mosaik."))
+            return
+        if self.cancel.isEnabled():
+            self.warn(tr("Tunggu proses mosaik yang sedang berjalan."))
+            return
+        if self.live_cutline:
+            self.live_cutline.stop()
+        self.scenes = [{"id": uuid4().hex[:8], "name": Path(path).stem} for path in paths]
+        self.results = {scene["id"]: {"fusi": path} for scene, path in zip(self.scenes, paths)}
+        self.prepared_bands = {}
+        self.mosaic_omissions = {}
+        self.cutlines.clear()
+        self.balance_source = ""
+        self.update_color_reference()
+        self.folder.setText(str(Path(paths[0]).parent))
+        self.refresh()
 
     def mosaic_sources(self):
         key = self.mosaic_kind.currentData()
@@ -1010,7 +1192,7 @@ class ProjectDock(QDockWidget):
                 raise ValueError(tr('Layer cutline tidak dapat diedit.'))
             self.plugin.iface.setActiveLayer(layer)
             self.live_cutline = LiveCutline(self, layer, sources, preview, self.cutlines.text().strip(),
-                                            self.blend.value(), self.balance.isChecked(), self.band_order.text(),
+                                            self.blend.value(), self.color_balance_settings(sources), self.band_order.text(),
                                             kind, preview_orders)
             self.status.setText(tr('Mode reshape aktif. Klik awal, jalur baru, dan akhir pada batas bersama, lalu klik kanan.'))
         except (ValueError, OSError) as error:
@@ -1038,8 +1220,9 @@ class ProjectDock(QDockWidget):
             if not output:
                 return
             blend = self.blend.value()
-            balance = self.balance.isChecked()
+            balance = self.color_balance_settings(sources)
             order = self.band_order.text()
+            overviews = self.mosaic_overviews.isChecked()
         except ValueError as error:
             self.warn(str(error))
             return
@@ -1059,7 +1242,8 @@ class ProjectDock(QDockWidget):
             return tr('Render mosaik dibatalkan.')
 
         self.start(tr('Render mosaik'), lambda task: render_mosaic(
-            sources, cutlines, output, blend, preview, self.progress(task), balance, order), finish)
+            sources, cutlines, output, blend, preview, self.progress(task), balance, order,
+            overviews=overviews), finish)
 
     def prepared_product(self, scene_id, kind):
         original = self.results.get(scene_id, {}).get(kind)

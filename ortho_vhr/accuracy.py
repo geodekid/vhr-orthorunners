@@ -1,5 +1,6 @@
 """Horizontal accuracy report for independent checks on a delivered raster."""
 
+from .accuracy_export import export_accuracy
 from .i18n import tr
 
 import csv
@@ -115,7 +116,7 @@ class AccuracyDialog(QDialog):
             (tr('Geser'), lambda: self.canvas.setMapTool(self.pan)),
             (tr('Tandai'), lambda: self.canvas.setMapTool(self.capture)),
             (tr('Hapus pengamatan'), self.remove),
-            (tr('Simpan laporan TXT…'), self.report),
+            (tr('Simpan laporan CE90…'), self.report),
         ):
             button = QPushButton(label)
             button.clicked.connect(action)
@@ -213,9 +214,32 @@ class AccuracyDialog(QDialog):
                      "", "ID\tX_produk\tX_survei\tY_produk\tY_survei\tdX_m\tdY_m\tdX²_m²\tdY²_m²\tdR²_m²"]
             title.extend(name + "\t" + "\t".join(f"{value:.8f}" for value in values)
                          for name, *values in details)
-            path, _ = QFileDialog.getSaveFileName(self, tr('Simpan laporan CE90'), "akurasi_CE90.txt", "Teks (*.txt)")
+            formats = {"Excel (*.xlsx)": ".xlsx", "CSV (*.csv)": ".csv", "TXT (*.txt)": ".txt"}
+            path, selected = QFileDialog.getSaveFileName(
+                self, tr('Simpan laporan CE90'), "akurasi_CE90", ";;".join(formats))
             if path:
-                Path(path).write_text("\n".join(title) + "\n", encoding="utf-8")
+                destination = Path(path)
+                if destination.suffix.lower() not in formats.values():
+                    destination = destination.with_name(destination.name + formats.get(selected, ".xlsx"))
+                summary = [
+                    (tr("Produk"), self.product.source()),
+                    (tr("CRS koordinat"), self.product.crs().authid() if metric else "EPSG:4326"),
+                    (tr("Satuan koordinat"), "m" if metric else tr("derajat")),
+                    (tr("Metode"), tr("CE90 = 1.5175 x RMSE horizontal (adaptasi SNI 8202:2019).")),
+                    (tr("ICP diukur"), len(rows)),
+                    (tr("ICP tersedia"), len(self.points)),
+                    (tr("Luas wilayah uji (km²)"), area or None),
+                    (tr("Jumlah minimum ICP"), required if area else None),
+                    (tr("Status jumlah ICP"), coverage),
+                    ("RMSE X (m)", x),
+                    ("RMSE Y (m)", y),
+                    (tr("RMSE horizontal (m)"), radial),
+                    ("CE90 (m)", ce90),
+                    (tr("Catatan"), tr("Periksa sebaran dan mutu referensi ICP sebelum menetapkan pemenuhan standar.")),
+                ]
+                header = ("ID", tr("X citra"), tr("X survei"), tr("Y citra"), tr("Y survei"),
+                          "dX (m)", "dY (m)", "dX² (m²)", "dY² (m²)", "dR² (m²)")
+                export_accuracy(destination, "\n".join(title) + "\n", summary, [header, *details])
                 self.status.setText(f'CE90 {ce90:.4f}{tr(' m. Laporan tersimpan.')}')
         except (OSError, ValueError, RuntimeError) as error:
             QMessageBox.warning(self, tr('Uji CE90'), str(error))
