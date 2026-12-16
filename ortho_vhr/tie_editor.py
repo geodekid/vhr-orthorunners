@@ -9,7 +9,7 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
-    QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QWidget,
+    QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QWidget,
     QVBoxLayout,
 )
 from qgis.core import QgsCoordinateReferenceSystem, QgsPointXY, QgsRasterLayer

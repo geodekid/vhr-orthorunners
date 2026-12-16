@@ -1,8 +1,8 @@
 """Export ICP accuracy results as spreadsheet data."""
 import csv
+from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
